@@ -60,8 +60,19 @@
 
     #result-msg { margin-top: 20px; text-align: center; font-weight: 700; font-size: 1.1rem; min-height: 28px; }
 
+    /* Pharmacy Filter Bar */
+    .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+    .filter-panel { background: white; padding: 14px 16px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.03); }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .filter-search { flex: 1; min-width: 220px; padding: 10px 14px !important; margin-bottom: 0 !important; font-size: 0.95rem !important; }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill-btn { padding: 7px 14px; border-radius: 20px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; font-weight: 600; font-size: 0.85rem; cursor: pointer; transition: 0.15s; }
+    .pill-btn.active { background: var(--brand); color: white; border-color: var(--brand); }
+    .pill-btn.active-fast { background: var(--fast); color: white; border-color: var(--fast); }
+    .pill-btn.active-em { background: var(--danger); color: white; border-color: var(--danger); }
+    .pill-btn.active-status { background: #0f172a; color: white; border-color: #0f172a; }
+
     /* Pharmacy Grid */
-    .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
     .token-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
     .token-card { background: #fff; border-radius: 14px; padding: 22px 18px; text-align: center; border: 1px solid #e2e8f0; box-shadow: 0 4px 8px rgba(0,0,0,0.04); position: relative; overflow: hidden; }
     .token-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 6px; background: var(--brand); }
@@ -70,10 +81,13 @@
     .token-card.emergency::before { background: var(--danger); }
     .token-card.emergency { background: #fef2f2; border-color: #fecaca; }
 
-    .type-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; margin-bottom: 8px; }
+    .badge-row { display: flex; justify-content: center; gap: 6px; margin-bottom: 8px; }
+    .type-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
     .badge-Normal { background: #ccfbf1; color: #0f766e; }
     .badge-Fast { background: #dbeafe; color: #1d4ed8; }
     .badge-Emergency { background: #fee2e2; color: #b91c1c; }
+    .badge-Preparing { background: #fef3c7; color: #b45309; }
+    .badge-Ready { background: #dcfce7; color: #15803d; }
 
     .token-card h2 { font-size: 3rem; margin: 4px 0; line-height: 1.1; }
     .token-card p { font-size: 1.15rem; color: #475569; margin: 8px 0 18px; font-weight: 600; }
@@ -177,17 +191,37 @@
     <div id="result-msg"></div>
   </div>
 
-  <!-- PHARMACY DELIVERY -->
+  <!-- PHARMACY DELIVERY WITH FILTERS -->
   <div id="view-pharmacy" class="view-section container">
     <div class="header-bar">
       <h2 style="margin: 0;">Active Prescriptions</h2>
       <button onclick="loadTokens()" style="padding: 10px 18px; font-weight: 700; cursor: pointer; border-radius: 8px; border: 1px solid #cbd5e1; background: white;">🔄 Refresh</button>
     </div>
+
+    <div class="filter-panel">
+      <div class="filter-row">
+        <input type="text" id="pharmSearch" class="filter-search" placeholder="🔍 Search token number or patient name..." oninput="renderFilteredTokens()" autocomplete="off">
+        <div class="filter-pills">
+          <button class="pill-btn active-status" id="st-All" onclick="setStatusFilter('All')">All Status</button>
+          <button class="pill-btn" id="st-Preparing" onclick="setStatusFilter('Preparing')">Preparing</button>
+          <button class="pill-btn" id="st-Ready" onclick="setStatusFilter('Ready')">Ready</button>
+        </div>
+      </div>
+      <div class="filter-row">
+        <div class="filter-pills">
+          <button class="pill-btn active" id="tp-All" onclick="setTypeFilter('All')">All Types (0)</button>
+          <button class="pill-btn" id="tp-Normal" onclick="setTypeFilter('Normal')">Normal (0)</button>
+          <button class="pill-btn" id="tp-Fast" onclick="setTypeFilter('Fast')">Fast (0)</button>
+          <button class="pill-btn" id="tp-Emergency" onclick="setTypeFilter('Emergency')">Emergency (0)</button>
+        </div>
+      </div>
+    </div>
+
     <div id="loader" class="loader">Syncing...</div>
     <div id="tokenGrid" class="token-grid"></div>
   </div>
 
-  <!-- TV DISPLAY (Dual Player: Main Content + Separate Ad Player) -->
+  <!-- TV DISPLAY -->
   <div id="view-tv" class="view-section">
     <div id="main-player-wrap" class="tv-layer"></div>
     <div id="ad-player-wrap" class="tv-layer"><div id="ad-player"></div></div>
@@ -246,13 +280,14 @@
       }
     }
 
-    // --- 2. API CALL ---
+    // --- 2. NO-CACHE API CALL ---
     async function apiCall(action, params = {}) {
       try {
         const url = new URL(API_URL);
         url.searchParams.append('action', action);
         Object.keys(params).forEach(key => url.searchParams.append(key, params[key]));
-        const response = await fetch(url);
+        url.searchParams.append('_t', Date.now()); // Prevents stale browser cache
+        const response = await fetch(url, { cache: 'no-store' });
         return await response.json();
       } catch (error) {
         return { error: true, message: "Network error" };
@@ -305,30 +340,76 @@
     setInterval(() => {
       const current = window.location.hash.replace('#', '') || 'counter';
       if (current === 'counter') loadDashboardStats();
-      if (current === 'pharmacy') loadTokens();
+      if (current === 'pharmacy') loadTokens(true);
     }, 8000);
 
-    // --- 4. PHARMACY LOGIC + CONFIRMATION MODAL ---
+    // --- 4. PHARMACY LOGIC + SEARCH / FILTERS + CONFIRMATION MODAL ---
+    let allActiveTokens = [];
+    let filterType = 'All';
+    let filterStatus = 'All';
     let pendingAction = null;
 
-    async function loadTokens() {
-      document.getElementById('loader').style.display = 'block';
+    async function loadTokens(silent = false) {
+      if (!silent) document.getElementById('loader').style.display = 'block';
       const tokens = await apiCall('getActiveTokens');
       document.getElementById('loader').style.display = 'none';
 
-      const grid = document.getElementById('tokenGrid');
-      grid.innerHTML = '';
-
       if (tokens.error || !Array.isArray(tokens)) {
-        grid.innerHTML = `<p style="color:red; width:100%; text-align:center;">API Error: Check deployment.</p>`;
+        document.getElementById('tokenGrid').innerHTML = `<p style="color:red; width:100%; text-align:center;">API Error: Check deployment.</p>`;
         return;
       }
-      if (tokens.length === 0) {
-        grid.innerHTML = `<p style="color:#64748b; width:100%; text-align:center; padding: 30px;">No active prescriptions waiting.</p>`;
+      allActiveTokens = tokens;
+      updateFilterCounts();
+      renderFilteredTokens();
+    }
+
+    function updateFilterCounts() {
+      const cnt = { All: allActiveTokens.length, Normal: 0, Fast: 0, Emergency: 0 };
+      allActiveTokens.forEach(t => { if (cnt[t.type] !== undefined) cnt[t.type]++; });
+      document.getElementById('tp-All').innerText = `All Types (${cnt.All})`;
+      document.getElementById('tp-Normal').innerText = `Normal (${cnt.Normal})`;
+      document.getElementById('tp-Fast').innerText = `Fast (${cnt.Fast})`;
+      document.getElementById('tp-Emergency').innerText = `Emergency (${cnt.Emergency})`;
+    }
+
+    function setTypeFilter(type) {
+      filterType = type;
+      ['All', 'Normal', 'Fast', 'Emergency'].forEach(t => {
+        const btn = document.getElementById('tp-' + t);
+        btn.classList.remove('active', 'active-fast', 'active-em');
+        if (t === type) {
+          btn.classList.add(t === 'Fast' ? 'active-fast' : (t === 'Emergency' ? 'active-em' : 'active'));
+        }
+      });
+      renderFilteredTokens();
+    }
+
+    function setStatusFilter(status) {
+      filterStatus = status;
+      ['All', 'Preparing', 'Ready'].forEach(s => {
+        document.getElementById('st-' + s).classList.toggle('active-status', s === status);
+      });
+      renderFilteredTokens();
+    }
+
+    function renderFilteredTokens() {
+      const grid = document.getElementById('tokenGrid');
+      const query = (document.getElementById('pharmSearch').value || '').toLowerCase().trim();
+
+      const filtered = allActiveTokens.filter(t => {
+        if (filterType !== 'All' && t.type !== filterType) return false;
+        if (filterStatus !== 'All' && t.status !== filterStatus) return false;
+        if (query && !String(t.token).toLowerCase().includes(query) && !String(t.name).toLowerCase().includes(query)) return false;
+        return true;
+      });
+
+      grid.innerHTML = '';
+      if (filtered.length === 0) {
+        grid.innerHTML = `<p style="color:#64748b; width:100%; text-align:center; padding: 30px;">No matching prescriptions found.</p>`;
         return;
       }
 
-      tokens.forEach(t => {
+      filtered.forEach(t => {
         const isReady = t.status === 'Ready';
         const type = t.type || 'Normal';
         const cardClass = type === 'Emergency' ? 'emergency' : (type === 'Fast' ? 'fast' : '');
@@ -338,7 +419,10 @@
 
         grid.innerHTML += `
           <div class="token-card ${cardClass}">
-            <span class="type-badge badge-${type}">${type}</span>
+            <div class="badge-row">
+              <span class="type-badge badge-${type}">${type}</span>
+              <span class="type-badge badge-${t.status}">${t.status}</span>
+            </div>
             <h2 style="color: ${numColor}">${t.token}</h2>
             <p>${t.name}</p>
             <div class="actions">
@@ -372,7 +456,7 @@
       loadTokens();
     }
 
-    // --- 5. TV LOGIC (DUAL PLAYER: LIVE NEWS/PLAYLIST/MOVIES + INTERVAL ADS + SHEET VOLUME) ---
+    // --- 5. TV LOGIC (NO SUBTITLES, INSTANT 10s SYNC, CLEAN PAUSE BEFORE TOKEN, DYNAMIC TIMING) ---
     let mainPlayer = null;
     let adPlayer = null;
     let adPlayerReady = false;
@@ -385,6 +469,8 @@
     let adIntervalMins = 10;
     let playlistVolume = 25;
     let adVolume = 50;
+    let tokenDisplaySecs = 10;
+    let tokenIntervalSecs = 15;
 
     let lastMainHash = "";
     let lastAdHash = "";
@@ -397,7 +483,17 @@
     let previousReadyTokens = [];
     let priorityQueue = [];
     let loopIndex = 0;
-    let popupTimeout;
+    let popupTimeout = null;
+    let tokenLoopTimer = null;
+
+    function disableCaptions(p) {
+      try {
+        if (p && typeof p.unloadModule === 'function') {
+          p.unloadModule('captions');
+          p.unloadModule('cc');
+        }
+      } catch (e) {}
+    }
 
     function initTV() {
       if (document.getElementById('yt-api-script')) return;
@@ -409,22 +505,22 @@
 
     async function onYouTubeIframeAPIReady() {
       const cfg = await apiCall('getTVConfig');
-      if (cfg && !cfg.error) {
-        applyTVConfig(cfg, true);
-      }
+      if (cfg && !cfg.error) applyTVConfig(cfg, true);
 
-      setInterval(checkReadyTokens, 15000);       // Token check every 15s
-      setInterval(syncTVConfig, 120000);          // Sheet sync every 2 mins
-      setInterval(checkAdSchedule, 10000);        // Ad interval check every 10s
+      scheduleNextTokenCheck(2000);         // Dynamic token interval loop
+      setInterval(syncTVConfig, 10000);      // Instant 10-second live sheet sync
+      setInterval(checkAdSchedule, 5000);    // Ad interval check every 5s
     }
 
     function applyTVConfig(cfg, isInitial) {
       adIntervalMins = cfg.adIntervalMins || 10;
       playlistVolume = (cfg.playlistVolume !== undefined) ? cfg.playlistVolume : 25;
       adVolume = (cfg.adVolume !== undefined) ? cfg.adVolume : 50;
+      tokenDisplaySecs = cfg.tokenDisplaySecs || 10;
+      tokenIntervalSecs = cfg.tokenIntervalSecs || 15;
 
-      // Live volume update without restarting video
-      if (!isInitial) {
+      // Apply volume immediately (unless token popup is currently muting video)
+      if (!isInitial && !isDisplayingToken) {
         if (mainPlayer && typeof mainPlayer.setVolume === 'function') mainPlayer.setVolume(playlistVolume);
         if (adPlayer && typeof adPlayer.setVolume === 'function') adPlayer.setVolume(adVolume);
       }
@@ -435,7 +531,7 @@
       const newMainHash = JSON.stringify(newMain);
       const newAdHash = JSON.stringify(newAds);
 
-      // Fallback: If Videos sheet is empty, play Ads sheet continuously as main
+      // If Videos sheet is empty, play Ads sheet continuously as main
       if (newMain.length === 0 && newAds.length > 0) {
         const adsAsMain = newAds.map(id => ({ type: 'video', id }));
         const fallbackHash = JSON.stringify(adsAsMain);
@@ -445,7 +541,7 @@
           lastMainHash = fallbackHash;
           lastAdHash = "[]";
           mainIndex = 0;
-          loadMainItem(0);
+          if (!isDisplayingToken) loadMainItem(0);
         }
         return;
       }
@@ -454,7 +550,7 @@
         mainItems = newMain;
         lastMainHash = newMainHash;
         mainIndex = 0;
-        if (mainItems.length > 0 && !isPlayingAd) loadMainItem(0);
+        if (mainItems.length > 0 && !isPlayingAd && !isDisplayingToken) loadMainItem(0);
       }
 
       if (isInitial || newAdHash !== lastAdHash) {
@@ -476,20 +572,22 @@
       wrap.innerHTML = '';
 
       if (item.type === 'channel_live') {
-        // Live News Channel ID (UC...)
         const iframe = document.createElement('iframe');
         iframe.id = 'main-yt-player';
         iframe.allow = 'autoplay; encrypted-media';
-        iframe.src = `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(item.id)}&autoplay=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+        iframe.src = `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(item.id)}&autoplay=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&disablekb=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
         wrap.appendChild(iframe);
 
         mainPlayer = new YT.Player('main-yt-player', {
           events: {
             onReady: (e) => {
+              disableCaptions(e.target);
               e.target.unMute();
               e.target.setVolume(playlistVolume);
               e.target.playVideo();
             },
+            onApiChange: (e) => disableCaptions(e.target),
+            onStateChange: (e) => { if (e.data === 1) disableCaptions(e.target); },
             onError: () => nextMainItem()
           }
         });
@@ -500,13 +598,14 @@
 
         const pVars = {
           autoplay: 1, controls: 0, mute: 0, rel: 0,
-          modestbranding: 1, iv_load_policy: 3, disablekb: 1
+          modestbranding: 1, iv_load_policy: 3, cc_load_policy: 0, disablekb: 1
         };
 
         const config = {
           playerVars: pVars,
           events: {
             onReady: (e) => {
+              disableCaptions(e.target);
               e.target.unMute();
               e.target.setVolume(playlistVolume);
               if (item.type === 'playlist') {
@@ -515,8 +614,10 @@
                 e.target.playVideo();
               }
             },
+            onApiChange: (e) => disableCaptions(e.target),
             onStateChange: (e) => {
-              if (e.data === 0) nextMainItem(); // Ended -> next item or loop
+              if (e.data === 1) disableCaptions(e.target);
+              if (e.data === 0) nextMainItem();
             },
             onError: () => nextMainItem()
           }
@@ -533,7 +634,7 @@
       loadMainItem(mainIndex);
     }
 
-    // --- AD SCHEDULER (Plays 1 Hospital Ad every X minutes) ---
+    // --- AD SCHEDULER ---
     function checkAdSchedule() {
       if (isPlayingAd || isDisplayingToken) return;
       if (adVideos.length === 0 || mainItems.length === 0) return;
@@ -549,9 +650,8 @@
       const adVidId = adVideos[adIndex];
       adIndex = (adIndex + 1) % adVideos.length;
 
-      // Pause main video (keeps exact timestamp)
       if (mainPlayer && typeof mainPlayer.pauseVideo === 'function') {
-        try { mainPlayer.pauseVideo(); } catch (e) {}
+        try { mainPlayer.mute(); mainPlayer.pauseVideo(); } catch (e) {}
       }
 
       document.getElementById('ad-player-wrap').style.display = 'block';
@@ -559,21 +659,25 @@
       if (!adPlayer) {
         adPlayer = new YT.Player('ad-player', {
           videoId: adVidId,
-          playerVars: { autoplay: 1, controls: 0, mute: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, disablekb: 1 },
+          playerVars: { autoplay: 1, controls: 0, mute: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, cc_load_policy: 0, disablekb: 1 },
           events: {
             onReady: (e) => {
               adPlayerReady = true;
+              disableCaptions(e.target);
               e.target.unMute();
               e.target.setVolume(adVolume);
               e.target.playVideo();
             },
+            onApiChange: (e) => disableCaptions(e.target),
             onStateChange: (e) => {
+              if (e.data === 1) disableCaptions(e.target);
               if (e.data === 0) finishHospitalAd();
             },
             onError: () => finishHospitalAd()
           }
         });
       } else if (adPlayerReady) {
+        adPlayer.unMute();
         adPlayer.setVolume(adVolume);
         adPlayer.loadVideoById(adVidId);
       }
@@ -583,9 +687,13 @@
       isPlayingAd = false;
       lastAdEndTime = Date.now();
       document.getElementById('ad-player-wrap').style.display = 'none';
+      if (adPlayer && typeof adPlayer.pauseVideo === 'function') {
+        try { adPlayer.mute(); adPlayer.pauseVideo(); } catch (e) {}
+      }
 
       if (!isDisplayingToken && mainPlayer && typeof mainPlayer.playVideo === 'function') {
         try {
+          mainPlayer.unMute();
           mainPlayer.setVolume(playlistVolume);
           mainPlayer.playVideo();
         } catch (e) {}
@@ -593,7 +701,7 @@
     }
 
     async function syncTVConfig() {
-      if (isFetchingConfig || isDisplayingToken || isPlayingAd) return;
+      if (isFetchingConfig) return;
       isFetchingConfig = true;
       try {
         const cfg = await apiCall('getTVConfig');
@@ -603,10 +711,19 @@
       }
     }
 
-    // --- TOKEN POPUP & 100% VOLUME AI FEMALE VOICE ---
+    // --- DYNAMIC TOKEN CHECK LOOP ---
+    function scheduleNextTokenCheck(delayMs) {
+      clearTimeout(tokenLoopTimer);
+      tokenLoopTimer = setTimeout(checkReadyTokens, delayMs);
+    }
+
     async function checkReadyTokens() {
-      if (isDisplayingToken || isFetchingTokens || document.getElementById('popup').style.display === 'flex') return;
+      if (isDisplayingToken || isFetchingTokens) {
+        scheduleNextTokenCheck(2000);
+        return;
+      }
       isFetchingTokens = true;
+      let showedToken = false;
       try {
         const currentReadyTokens = await apiCall('getReadyTokens');
         if (!Array.isArray(currentReadyTokens) || currentReadyTokens.length === 0) {
@@ -626,9 +743,15 @@
           tokenToDisplay = currentReadyTokens[loopIndex];
           loopIndex++;
         }
-        if (tokenToDisplay) displayPopup(tokenToDisplay);
+        if (tokenToDisplay) {
+          showedToken = true;
+          displayPopup(tokenToDisplay);
+        }
       } finally {
         isFetchingTokens = false;
+        if (!showedToken) {
+          scheduleNextTokenCheck(tokenIntervalSecs * 1000);
+        }
       }
     }
 
@@ -647,46 +770,62 @@
       });
     }
 
+    function silenceAllVideos() {
+      if (mainPlayer) {
+        try { if (typeof mainPlayer.mute === 'function') mainPlayer.mute(); } catch (e) {}
+        try { if (typeof mainPlayer.pauseVideo === 'function') mainPlayer.pauseVideo(); } catch (e) {}
+      }
+      if (adPlayer) {
+        try { if (typeof adPlayer.mute === 'function') adPlayer.mute(); } catch (e) {}
+        try { if (typeof adPlayer.pauseVideo === 'function') adPlayer.pauseVideo(); } catch (e) {}
+      }
+    }
+
     function displayPopup(t) {
       isDisplayingToken = true;
 
-      // Pause whichever player is active
-      if (isPlayingAd && adPlayer && typeof adPlayer.pauseVideo === 'function') {
-        try { adPlayer.pauseVideo(); } catch (e) {}
-      } else if (mainPlayer && typeof mainPlayer.pauseVideo === 'function') {
-        try { mainPlayer.pauseVideo(); } catch (e) {}
-      }
+      // 1. First completely Mute & Pause all background videos
+      silenceAllVideos();
 
-      const popup = document.getElementById('popup');
-      const header = document.getElementById('popup-header');
-      popup.classList.remove('popup-emergency', 'popup-fast');
+      // 2. Wait 600ms so background sound stops 100% BEFORE showing popup & voice
+      setTimeout(() => {
+        const popup = document.getElementById('popup');
+        const header = document.getElementById('popup-header');
+        popup.classList.remove('popup-emergency', 'popup-fast');
 
-      if (t.type === 'Emergency') {
-        popup.classList.add('popup-emergency');
-        header.innerText = 'EMERGENCY — PLEASE COLLECT MEDICINE';
-      } else if (t.type === 'Fast') {
-        popup.classList.add('popup-fast');
-        header.innerText = 'FAST TRACK — PLEASE COLLECT MEDICINE';
-      } else {
-        header.innerText = 'PLEASE COLLECT MEDICINE';
-      }
-
-      document.getElementById('popup-token').innerText = t.token;
-      document.getElementById('popup-name').innerText = t.name;
-
-      clearTimeout(popupTimeout);
-      popup.style.display = 'flex';
-      speakWithProfessionalFemaleVoice("Token number " + t.token);
-
-      popupTimeout = setTimeout(() => {
-        popup.style.display = 'none';
-        if (isPlayingAd && adPlayer && typeof adPlayer.playVideo === 'function') {
-          try { adPlayer.setVolume(adVolume); adPlayer.playVideo(); } catch (e) {}
-        } else if (mainPlayer && typeof mainPlayer.playVideo === 'function') {
-          try { mainPlayer.setVolume(playlistVolume); mainPlayer.playVideo(); } catch (e) {}
+        if (t.type === 'Emergency') {
+          popup.classList.add('popup-emergency');
+          header.innerText = 'EMERGENCY — PLEASE COLLECT MEDICINE';
+        } else if (t.type === 'Fast') {
+          popup.classList.add('popup-fast');
+          header.innerText = 'FAST TRACK — PLEASE COLLECT MEDICINE';
+        } else {
+          header.innerText = 'PLEASE COLLECT MEDICINE';
         }
-        setTimeout(() => { isDisplayingToken = false; }, 1000);
-      }, 10000);
+
+        document.getElementById('popup-token').innerText = t.token;
+        document.getElementById('popup-name').innerText = t.name;
+
+        clearTimeout(popupTimeout);
+        popup.style.display = 'flex';
+        speakWithProfessionalFemaleVoice("Token number " + t.token);
+
+        // 3. Keep popup open for exact TokenDisplaySecs from Settings sheet
+        popupTimeout = setTimeout(() => {
+          popup.style.display = 'none';
+
+          // Resume active video with sheet-defined volume
+          if (isPlayingAd && adPlayer && typeof adPlayer.playVideo === 'function') {
+            try { adPlayer.unMute(); adPlayer.setVolume(adVolume); adPlayer.playVideo(); } catch (e) {}
+          } else if (mainPlayer && typeof mainPlayer.playVideo === 'function') {
+            try { mainPlayer.unMute(); mainPlayer.setVolume(playlistVolume); mainPlayer.playVideo(); } catch (e) {}
+          }
+
+          isDisplayingToken = false;
+          // 4. Schedule next token check after exact TokenIntervalSecs
+          scheduleNextTokenCheck(tokenIntervalSecs * 1000);
+        }, tokenDisplaySecs * 1000);
+      }, 600);
     }
 
     // --- 6. MOBILE WAKE LOCK + NOSLEEP ---
