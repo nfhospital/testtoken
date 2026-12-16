@@ -97,10 +97,14 @@
     @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
     .loader { display: none; text-align: center; padding: 16px; color: #64748b; font-weight: 600; }
 
-    /* TV Display */
+    /* TV Dual Player Display */
     body.tv-mode .navbar, body.tv-mode #awake-badge { display: none !important; }
     body.tv-mode { background: #000; overflow: hidden; }
-    #player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    .tv-layer { position: fixed; inset: 0; width: 100%; height: 100%; background: #000; pointer-events: none; }
+    .tv-layer iframe { width: 100%; height: 100%; border: none; }
+    #main-player-wrap { z-index: 10; }
+    #ad-player-wrap { z-index: 20; display: none; }
+
     #popup { position: fixed; inset: 0; background: rgba(7, 140, 128, 0.96); color: white; display: none; justify-content: center; align-items: center; flex-direction: column; text-align: center; z-index: 1000; backdrop-filter: blur(10px); }
     #popup.popup-fast { background: rgba(37, 99, 235, 0.96); }
     #popup.popup-emergency { background: rgba(220, 38, 38, 0.96); }
@@ -153,21 +157,16 @@
     </div>
 
     <div class="create-grid">
-      <!-- Normal Token -->
       <div class="card">
         <h2 style="color: var(--brand);">🟢 Normal Token</h2>
         <input type="text" id="normalName" placeholder="Enter patient name..." autocomplete="off">
         <button onclick="submitToken('Normal')" class="btn btn-brand" id="btn-Normal">Generate Normal Token</button>
       </div>
-
-      <!-- Fast Token (Blue) -->
       <div class="card fast-card">
         <h2 style="color: var(--fast);">🔵 Fast Token</h2>
         <input type="text" id="fastName" class="fast-input" placeholder="Enter fast track name..." autocomplete="off">
         <button onclick="submitToken('Fast')" class="btn btn-fast" id="btn-Fast">Generate FAST Token</button>
       </div>
-
-      <!-- Emergency Token (Red) -->
       <div class="card em-card">
         <h2 style="color: var(--danger);">🔴 Emergency Token</h2>
         <input type="text" id="emName" class="em-input" placeholder="Enter emergency name..." autocomplete="off">
@@ -188,9 +187,10 @@
     <div id="tokenGrid" class="token-grid"></div>
   </div>
 
-  <!-- TV DISPLAY -->
+  <!-- TV DISPLAY (Dual Player: Main Content + Separate Ad Player) -->
   <div id="view-tv" class="view-section">
-    <div id="player"></div>
+    <div id="main-player-wrap" class="tv-layer"></div>
+    <div id="ad-player-wrap" class="tv-layer"><div id="ad-player"></div></div>
     <div id="popup">
       <div id="popup-header" style="font-size: 4vw; font-weight: 700; color: rgba(255,255,255,0.92); margin-bottom: 20px;">PLEASE COLLECT MEDICINE</div>
       <div id="popup-token" class="token-number"></div>
@@ -198,7 +198,7 @@
     </div>
   </div>
 
-  <!-- CONFIRMATION MODAL (Ready & Clear) -->
+  <!-- CONFIRMATION MODAL -->
   <div id="confirm-modal" class="modal-overlay">
     <div class="modal-box">
       <h3 id="modal-title">Confirm Action</h3>
@@ -219,7 +219,7 @@
     // =================================================================
     // ⚠️ REPLACE THIS WITH YOUR GOOGLE APPS SCRIPT WEB APP URL
     // =================================================================
-    const API_URL = "https://script.google.com/macros/s/AKfycbzvWDRLmQov9ACXyUQbxQ-0RtWiThsh_9ptoTzvboxaFsC29BPxpKtSOEfX5E-atlPxTg/exec";
+    const API_URL = "https://script.google.com/macros/s/AKfycbzU4fJt7X8gnQUwndPMgCMncAH5Dj5u-T2CDtlspNpxJHvw57YF0qXhyNhYx1zK6vaq/exec";
 
     // --- 1. HASH ROUTING ---
     window.addEventListener('hashchange', handleRoute);
@@ -295,7 +295,7 @@
       if (res && res.success) {
         msgDiv.innerHTML = `<span style="color:${colorMap[tokenType]}">✅ ${tokenType} Token <strong>${res.token}</strong> generated for ${res.name}!</span>`;
         inputEl.value = '';
-        loadDashboardStats(); // Immediate live dashboard refresh
+        loadDashboardStats();
         setTimeout(() => { msgDiv.innerHTML = ''; }, 5000);
       } else {
         msgDiv.innerHTML = `<span style="color:var(--danger)">❌ Error generating token.</span>`;
@@ -354,8 +354,7 @@
       const isClear = status === 'Delivered';
       document.getElementById('modal-title').innerText = isClear ? 'Confirm Clear (Delivered)' : 'Confirm Mark Ready';
       document.getElementById('modal-desc').innerHTML = `Are you sure you want to mark Token <strong>${token}</strong> (${name}) as <strong>${isClear ? 'Delivered / Clear' : 'Ready'}</strong>?`;
-      const okBtn = document.getElementById('modal-ok-btn');
-      okBtn.style.background = isClear ? '#64748b' : 'var(--brand)';
+      document.getElementById('modal-ok-btn').style.background = isClear ? '#64748b' : 'var(--brand)';
       document.getElementById('confirm-modal').style.display = 'flex';
     }
 
@@ -373,70 +372,238 @@
       loadTokens();
     }
 
-    // --- 5. TV LOGIC (SYNC, AI VOICE, 3-COLOR POPUP, 2-MIN VIDEO QUEUE) ---
-    let player;
+    // --- 5. TV LOGIC (DUAL PLAYER: LIVE NEWS/PLAYLIST/MOVIES + INTERVAL ADS + SHEET VOLUME) ---
+    let mainPlayer = null;
+    let adPlayer = null;
+    let adPlayerReady = false;
+
+    let mainItems = [];
+    let adVideos = [];
+    let mainIndex = 0;
+    let adIndex = 0;
+
+    let adIntervalMins = 10;
+    let playlistVolume = 25;
+    let adVolume = 50;
+
+    let lastMainHash = "";
+    let lastAdHash = "";
+    let lastAdEndTime = Date.now();
+    let isPlayingAd = false;
+    let isDisplayingToken = false;
+    let isFetchingTokens = false;
+    let isFetchingConfig = false;
+
     let previousReadyTokens = [];
     let priorityQueue = [];
     let loopIndex = 0;
     let popupTimeout;
-    let isFetchingTokens = false;
-    let isFetchingVideos = false;
-    let isDisplayingToken = false;
-    let videoList = [];
-    let currentVidIndex = 0;
-    let currentVideoStateStr = "";
 
     function initTV() {
       if (document.getElementById('yt-api-script')) return;
-      var tag = document.createElement('script');
+      const tag = document.createElement('script');
       tag.id = 'yt-api-script';
       tag.src = "https://www.youtube.com/iframe_api";
       document.getElementsByTagName('script')[0].parentNode.insertBefore(tag, document.getElementsByTagName('script')[0]);
     }
 
     async function onYouTubeIframeAPIReady() {
-      const videos = await apiCall('getVideoUrls');
-      if (Array.isArray(videos) && videos.length > 0) {
-        videoList = videos;
-        currentVideoStateStr = videos.join(',');
-        currentVidIndex = 0;
-        player = new YT.Player('player', {
-          videoId: videoList[currentVidIndex],
-          playerVars: { 'autoplay': 1, 'controls': 0, 'mute': 0, 'rel': 0, 'modestbranding': 1, 'iv_load_policy': 3, 'disablekb': 1 },
+      const cfg = await apiCall('getTVConfig');
+      if (cfg && !cfg.error) {
+        applyTVConfig(cfg, true);
+      }
+
+      setInterval(checkReadyTokens, 15000);       // Token check every 15s
+      setInterval(syncTVConfig, 120000);          // Sheet sync every 2 mins
+      setInterval(checkAdSchedule, 10000);        // Ad interval check every 10s
+    }
+
+    function applyTVConfig(cfg, isInitial) {
+      adIntervalMins = cfg.adIntervalMins || 10;
+      playlistVolume = (cfg.playlistVolume !== undefined) ? cfg.playlistVolume : 25;
+      adVolume = (cfg.adVolume !== undefined) ? cfg.adVolume : 50;
+
+      // Live volume update without restarting video
+      if (!isInitial) {
+        if (mainPlayer && typeof mainPlayer.setVolume === 'function') mainPlayer.setVolume(playlistVolume);
+        if (adPlayer && typeof adPlayer.setVolume === 'function') adPlayer.setVolume(adVolume);
+      }
+
+      const newMain = Array.isArray(cfg.mainItems) ? cfg.mainItems : [];
+      const newAds = Array.isArray(cfg.adVideos) ? cfg.adVideos : [];
+
+      const newMainHash = JSON.stringify(newMain);
+      const newAdHash = JSON.stringify(newAds);
+
+      // Fallback: If Videos sheet is empty, play Ads sheet continuously as main
+      if (newMain.length === 0 && newAds.length > 0) {
+        const adsAsMain = newAds.map(id => ({ type: 'video', id }));
+        const fallbackHash = JSON.stringify(adsAsMain);
+        if (isInitial || fallbackHash !== lastMainHash) {
+          mainItems = adsAsMain;
+          adVideos = [];
+          lastMainHash = fallbackHash;
+          lastAdHash = "[]";
+          mainIndex = 0;
+          loadMainItem(0);
+        }
+        return;
+      }
+
+      if (isInitial || newMainHash !== lastMainHash) {
+        mainItems = newMain;
+        lastMainHash = newMainHash;
+        mainIndex = 0;
+        if (mainItems.length > 0 && !isPlayingAd) loadMainItem(0);
+      }
+
+      if (isInitial || newAdHash !== lastAdHash) {
+        adVideos = newAds;
+        lastAdHash = newAdHash;
+        adIndex = 0;
+      }
+    }
+
+    function loadMainItem(idx) {
+      if (!mainItems.length) return;
+      const item = mainItems[idx];
+      const wrap = document.getElementById('main-player-wrap');
+
+      if (mainPlayer && typeof mainPlayer.destroy === 'function') {
+        try { mainPlayer.destroy(); } catch (e) {}
+        mainPlayer = null;
+      }
+      wrap.innerHTML = '';
+
+      if (item.type === 'channel_live') {
+        // Live News Channel ID (UC...)
+        const iframe = document.createElement('iframe');
+        iframe.id = 'main-yt-player';
+        iframe.allow = 'autoplay; encrypted-media';
+        iframe.src = `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(item.id)}&autoplay=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+        wrap.appendChild(iframe);
+
+        mainPlayer = new YT.Player('main-yt-player', {
           events: {
-            'onReady': (e) => { e.target.playVideo(); },
-            'onStateChange': (e) => {
-              if (e.data === 0) {
-                currentVidIndex = (currentVidIndex + 1) % videoList.length;
-                player.loadVideoById(videoList[currentVidIndex]);
-              }
-            }
+            onReady: (e) => {
+              e.target.unMute();
+              e.target.setVolume(playlistVolume);
+              e.target.playVideo();
+            },
+            onError: () => nextMainItem()
           }
         });
-      }
-      setInterval(checkReadyTokens, 15000);
-      setInterval(checkVideoUpdates, 120000);
-    }
+      } else {
+        const div = document.createElement('div');
+        div.id = 'main-yt-player';
+        wrap.appendChild(div);
 
-    async function checkVideoUpdates() {
-      if (!player || typeof player.loadVideoById !== 'function' || isFetchingVideos || isDisplayingToken) return;
-      isFetchingVideos = true;
-      try {
-        const videos = await apiCall('getVideoUrls');
-        if (Array.isArray(videos) && videos.length > 0) {
-          const newStr = videos.join(',');
-          if (newStr !== currentVideoStateStr) {
-            currentVideoStateStr = newStr;
-            videoList = videos;
-            currentVidIndex = 0;
-            player.loadVideoById(videoList[0]);
+        const pVars = {
+          autoplay: 1, controls: 0, mute: 0, rel: 0,
+          modestbranding: 1, iv_load_policy: 3, disablekb: 1
+        };
+
+        const config = {
+          playerVars: pVars,
+          events: {
+            onReady: (e) => {
+              e.target.unMute();
+              e.target.setVolume(playlistVolume);
+              if (item.type === 'playlist') {
+                e.target.loadPlaylist({ list: item.id, listType: 'playlist', index: 0 });
+              } else {
+                e.target.playVideo();
+              }
+            },
+            onStateChange: (e) => {
+              if (e.data === 0) nextMainItem(); // Ended -> next item or loop
+            },
+            onError: () => nextMainItem()
           }
-        }
-      } finally {
-        isFetchingVideos = false;
+        };
+
+        if (item.type === 'video') config.videoId = item.id;
+        mainPlayer = new YT.Player('main-yt-player', config);
       }
     }
 
+    function nextMainItem() {
+      if (!mainItems.length) return;
+      mainIndex = (mainIndex + 1) % mainItems.length;
+      loadMainItem(mainIndex);
+    }
+
+    // --- AD SCHEDULER (Plays 1 Hospital Ad every X minutes) ---
+    function checkAdSchedule() {
+      if (isPlayingAd || isDisplayingToken) return;
+      if (adVideos.length === 0 || mainItems.length === 0) return;
+
+      const elapsedMs = Date.now() - lastAdEndTime;
+      if (elapsedMs >= adIntervalMins * 60000) {
+        triggerHospitalAd();
+      }
+    }
+
+    function triggerHospitalAd() {
+      isPlayingAd = true;
+      const adVidId = adVideos[adIndex];
+      adIndex = (adIndex + 1) % adVideos.length;
+
+      // Pause main video (keeps exact timestamp)
+      if (mainPlayer && typeof mainPlayer.pauseVideo === 'function') {
+        try { mainPlayer.pauseVideo(); } catch (e) {}
+      }
+
+      document.getElementById('ad-player-wrap').style.display = 'block';
+
+      if (!adPlayer) {
+        adPlayer = new YT.Player('ad-player', {
+          videoId: adVidId,
+          playerVars: { autoplay: 1, controls: 0, mute: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, disablekb: 1 },
+          events: {
+            onReady: (e) => {
+              adPlayerReady = true;
+              e.target.unMute();
+              e.target.setVolume(adVolume);
+              e.target.playVideo();
+            },
+            onStateChange: (e) => {
+              if (e.data === 0) finishHospitalAd();
+            },
+            onError: () => finishHospitalAd()
+          }
+        });
+      } else if (adPlayerReady) {
+        adPlayer.setVolume(adVolume);
+        adPlayer.loadVideoById(adVidId);
+      }
+    }
+
+    function finishHospitalAd() {
+      isPlayingAd = false;
+      lastAdEndTime = Date.now();
+      document.getElementById('ad-player-wrap').style.display = 'none';
+
+      if (!isDisplayingToken && mainPlayer && typeof mainPlayer.playVideo === 'function') {
+        try {
+          mainPlayer.setVolume(playlistVolume);
+          mainPlayer.playVideo();
+        } catch (e) {}
+      }
+    }
+
+    async function syncTVConfig() {
+      if (isFetchingConfig || isDisplayingToken || isPlayingAd) return;
+      isFetchingConfig = true;
+      try {
+        const cfg = await apiCall('getTVConfig');
+        if (cfg && !cfg.error) applyTVConfig(cfg, false);
+      } finally {
+        isFetchingConfig = false;
+      }
+    }
+
+    // --- TOKEN POPUP & 100% VOLUME AI FEMALE VOICE ---
     async function checkReadyTokens() {
       if (isDisplayingToken || isFetchingTokens || document.getElementById('popup').style.display === 'flex') return;
       isFetchingTokens = true;
@@ -470,7 +637,7 @@
       const cleanSpoken = tokenText.replace('#', '').trim();
       const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${encodeURIComponent(cleanSpoken)}`;
       const audio = new Audio(url);
-      audio.volume = 1.0;
+      audio.volume = 1.0; // Always 100% Full Volume
       audio.play().catch(() => {
         let msg = new SpeechSynthesisUtterance(cleanSpoken);
         let voices = window.speechSynthesis.getVoices();
@@ -482,7 +649,13 @@
 
     function displayPopup(t) {
       isDisplayingToken = true;
-      if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+
+      // Pause whichever player is active
+      if (isPlayingAd && adPlayer && typeof adPlayer.pauseVideo === 'function') {
+        try { adPlayer.pauseVideo(); } catch (e) {}
+      } else if (mainPlayer && typeof mainPlayer.pauseVideo === 'function') {
+        try { mainPlayer.pauseVideo(); } catch (e) {}
+      }
 
       const popup = document.getElementById('popup');
       const header = document.getElementById('popup-header');
@@ -507,7 +680,11 @@
 
       popupTimeout = setTimeout(() => {
         popup.style.display = 'none';
-        if (player && typeof player.playVideo === 'function') player.playVideo();
+        if (isPlayingAd && adPlayer && typeof adPlayer.playVideo === 'function') {
+          try { adPlayer.setVolume(adVolume); adPlayer.playVideo(); } catch (e) {}
+        } else if (mainPlayer && typeof mainPlayer.playVideo === 'function') {
+          try { mainPlayer.setVolume(playlistVolume); mainPlayer.playVideo(); } catch (e) {}
+        }
         setTimeout(() => { isDisplayingToken = false; }, 1000);
       }, 10000);
     }
